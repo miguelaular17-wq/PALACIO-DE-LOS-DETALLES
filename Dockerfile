@@ -19,6 +19,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
+COPY src/data ./src/data
 COPY --from=build /app/dist ./dist
 
 EXPOSE 10000
