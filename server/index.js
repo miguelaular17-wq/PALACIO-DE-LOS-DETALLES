@@ -1,4 +1,6 @@
 import 'dotenv/config'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
@@ -12,8 +14,10 @@ import pedidosRoutes from './routes/pedidos.js'
 import postulacionesRoutes from './routes/postulaciones.js'
 import comentariosRoutes from './routes/comentarios.js'
 
-const PORT = Number(process.env.API_PORT || 3001)
-const HOST = process.env.API_HOST || '127.0.0.1'
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const isProd = process.env.NODE_ENV === 'production'
+const PORT = Number(process.env.PORT || process.env.API_PORT || 3001)
+const HOST = process.env.API_HOST || (isProd ? '0.0.0.0' : '127.0.0.1')
 const ALLOWED_ORIGINS = (
   process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173'
 )
@@ -24,7 +28,7 @@ const ALLOWED_ORIGINS = (
 const app = express()
 
 app.disable('x-powered-by')
-app.set('trust proxy', 'loopback')
+app.set('trust proxy', isProd ? 1 : 'loopback')
 
 app.use(helmet())
 app.use(
@@ -76,6 +80,14 @@ app.use('/api', comentariosRoutes)
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Ruta no encontrada' })
 })
+
+const distDir = path.join(__dirname, '..', 'dist')
+if (isProd) {
+  app.use(express.static(distDir, { index: false, maxAge: '1h' }))
+  app.get(/^(?!\/api).*/, (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'))
+  })
+}
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, _next) => {

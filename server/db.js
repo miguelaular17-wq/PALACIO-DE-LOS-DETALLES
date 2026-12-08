@@ -15,17 +15,21 @@ for (const name of [SCHEMA, APP_SCHEMA]) {
   }
 }
 
+const dbHost = process.env.DB_HOST || 'localhost'
+const remoteDb = !['localhost', '127.0.0.1'].includes(dbHost)
+
 export const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
+  host: dbHost,
   port: Number(process.env.DB_PORT || 5432),
   database: process.env.DB_DATABASE || 'prueba',
   user: process.env.DB_USERNAME || 'postgres',
   password: process.env.DB_PASSWORD || '',
+  ssl: remoteDb ? { rejectUnauthorized: false } : undefined,
   client_encoding: 'UTF8',
   application_name: 'tienda-web',
   statement_timeout: 5000,
   query_timeout: 8000,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
   max: 10,
 })
 
