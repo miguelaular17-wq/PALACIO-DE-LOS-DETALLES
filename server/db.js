@@ -1,0 +1,111 @@
+import pg from 'pg'
+
+const { Pool } = pg
+
+/** Esquema del inventario (solo lectura) */
+export const SCHEMA = process.env.DB_SCHEMA || 'inventario_v2'
+/** Esquema propio de la tienda web: usuarios, pedidos, postulaciones… */
+export const APP_SCHEMA = process.env.APP_SCHEMA || 'tienda'
+
+// Los nombres de esquema van interpolados en el SQL (no se pueden parametrizar),
+// así que solo se aceptan identificadores simples.
+for (const name of [SCHEMA, APP_SCHEMA]) {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/i.test(name)) {
+    throw new Error(`Nombre de esquema inválido: ${name}`)
+  }
+}
+
+export const pool = new Pool({
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT || 5432),
+  database: process.env.DB_DATABASE || 'prueba',
+  user: process.env.DB_USERNAME || 'postgres',
+  password: process.env.DB_PASSWORD || '',
+  client_encoding: 'UTF8',
+  application_name: 'tienda-web',
+  statement_timeout: 5000,
+  query_timeout: 8000,
+  connectionTimeoutMillis: 5000,
+  max: 10,
+})
+
+pool.on('error', (err) => {
+  console.error('[db] error en cliente inactivo:', err.message)
+})
+
+export async function migrate() {
+  const s = APP_SCHEMA
+  await pool.query(`
+    CREATE SCHEMA IF NOT EXISTS ${s};
+
+    CREATE TABLE IF NOT EXISTS ${s}.usuarios (
+      id                BIGSERIAL PRIMARY KEY,
+      email             TEXT NOT NULL UNIQUE,
+      nombre            TEXT NOT NULL,
+      telefono          TEXT NOT NULL DEFAULT '',
+      cedula            TEXT NOT NULL DEFAULT '',
+      direccion         TEXT NOT NULL DEFAULT '',
+      rol               TEXT NOT NULL DEFAULT 'cliente' CHECK (rol IN ('cliente', 'admin')),
+      password_hash     TEXT NOT NULL,
+      intentos_fallidos INT NOT NULL DEFAULT 0,
+      bloqueado_hasta   TIMESTAMPTZ,
+      creado_en         TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS ${s}.sesiones (
+      token_hash TEXT PRIMARY KEY,
+      usuario_id BIGINT NOT NULL REFERENCES ${s}.usuarios(id) ON DELETE CASCADE,
+      expira_en  TIMESTAMPTZ NOT NULL,
+      creado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS sesiones_usuario_idx ON ${s}.sesiones (usuario_id);
+
+    CREATE TABLE IF NOT EXISTS ${s}.pedidos (
+      id             TEXT PRIMARY KEY,
+      usuario_id     BIGINT NOT NULL REFERENCES ${s}.usuarios(id),
+      tienda         TEXT NOT NULL,
+      estado         TEXT NOT NULL DEFAULT 'pending'
+                       CHECK (estado IN ('pending', 'verified', 'rejected', 'delivered')),
+      datos          JSONB NOT NULL,
+      creado_en      TIMESTAMPTZ NOT NULL DEFAULT now(),
+      actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS pedidos_tienda_idx ON ${s}.pedidos (tienda, creado_en DESC);
+    CREATE INDEX IF NOT EXISTS pedidos_usuario_idx ON ${s}.pedidos (usuario_id, creado_en DESC);
+
+    CREATE TABLE IF NOT EXISTS ${s}.postulaciones (
+      id          BIGSERIAL PRIMARY KEY,
+      tienda      TEXT NOT NULL,
+      nombre      TEXT NOT NULL,
+      email       TEXT NOT NULL,
+      telefono    TEXT NOT NULL,
+      ciudad      TEXT NOT NULL DEFAULT '',
+      area        TEXT NOT NULL,
+      experiencia TEXT NOT NULL DEFAULT '',
+      mensaje     TEXT NOT NULL DEFAULT '',
+      cv_nombre   TEXT NOT NULL,
+      cv_tipo     TEXT NOT NULL,
+      cv_datos    BYTEA NOT NULL,
+      estado      TEXT NOT NULL DEFAULT 'nueva'
+                    CHECK (estado IN ('nueva', 'revisada', 'contacto', 'descartada')),
+      creado_en   TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS postulaciones_tienda_idx ON ${s}.postulaciones (tienda, creado_en DESC);
+
+    CREATE TABLE IF NOT EXISTS ${s}.comentarios (
+      id          BIGSERIAL PRIMARY KEY,
+      producto_id BIGINT NOT NULL,
+      usuario_id  BIGINT REFERENCES ${s}.usuarios(id) ON DELETE SET NULL,
+      nombre      TEXT NOT NULL,
+      texto       TEXT NOT NULL,
+      creado_en   TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS comentarios_producto_idx ON ${s}.comentarios (producto_id, creado_en DESC);
+
+    CREATE TABLE IF NOT EXISTS ${s}.config (
+      clave          TEXT PRIMARY KEY,
+      valor          JSONB NOT NULL,
+      actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `)
+}

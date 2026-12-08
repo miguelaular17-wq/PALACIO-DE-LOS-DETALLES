@@ -1,0 +1,14 @@
+node_modules
+dist
+.DS_Store
+*.local
+.env
+.env.*
+!.env.example
+wordpress/**/_tmp*
+wordpress/**/*.antes
+wordpress/**/*.prev
+wordpress/respaldo-live/
+*.log
+.vscode/
+.idea/
