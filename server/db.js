@@ -3,7 +3,7 @@ import pg from 'pg'
 const { Pool } = pg
 
 /** Esquema del inventario (solo lectura) */
-export const SCHEMA = process.env.DB_SCHEMA || 'inventario_v2'
+export const SCHEMA = process.env.DB_SCHEMA || process.env.INV_DB_SCHEMA || 'inventario_v2'
 /** Esquema propio de la tienda web: usuarios, pedidos, postulaciones… */
 export const APP_SCHEMA = process.env.APP_SCHEMA || 'tienda'
 
@@ -15,31 +15,64 @@ for (const name of [SCHEMA, APP_SCHEMA]) {
   }
 }
 
-const dbHost = process.env.DB_HOST || 'localhost'
-const remoteDb = !['localhost', '127.0.0.1'].includes(dbHost)
+function poolConfig(prefix, applicationName) {
+  const host =
+    process.env[`${prefix}HOST`] ||
+    (prefix === 'INV_DB_' ? process.env.DB_HOST : null) ||
+    'localhost'
+  const remote = !['localhost', '127.0.0.1'].includes(host)
+  return {
+    host,
+    port: Number(
+      process.env[`${prefix}PORT`] ||
+        (prefix === 'INV_DB_' ? process.env.DB_PORT : null) ||
+        5432,
+    ),
+    database:
+      process.env[`${prefix}DATABASE`] ||
+      (prefix === 'INV_DB_' ? process.env.DB_DATABASE : null) ||
+      'prueba',
+    user:
+      process.env[`${prefix}USERNAME`] ||
+      (prefix === 'INV_DB_' ? process.env.DB_USERNAME : null) ||
+      'postgres',
+    password:
+      process.env[`${prefix}PASSWORD`] ||
+      (prefix === 'INV_DB_' ? process.env.DB_PASSWORD : null) ||
+      '',
+    ssl: remote ? { rejectUnauthorized: false } : undefined,
+    client_encoding: 'UTF8',
+    application_name: applicationName,
+    statement_timeout: 5000,
+    query_timeout: 8000,
+    connectionTimeoutMillis: 10000,
+    max: 10,
+  }
+}
 
-export const pool = new Pool({
-  host: dbHost,
-  port: Number(process.env.DB_PORT || 5432),
-  database: process.env.DB_DATABASE || 'prueba',
-  user: process.env.DB_USERNAME || 'postgres',
-  password: process.env.DB_PASSWORD || '',
-  ssl: remoteDb ? { rejectUnauthorized: false } : undefined,
-  client_encoding: 'UTF8',
-  application_name: 'tienda-web',
-  statement_timeout: 5000,
-  query_timeout: 8000,
-  connectionTimeoutMillis: 10000,
-  max: 10,
-})
+/** Conexión con permiso de escritura para el esquema `tienda`. */
+export const pool = new Pool(poolConfig('DB_', 'tienda-web-app'))
+
+/**
+ * Inventario: usa INV_DB_* si existe; si no, la misma conexión de la app.
+ * En producción conviene INV_DB_* = usuario solo lectura.
+ */
+const hasInv = Boolean(process.env.INV_DB_HOST || process.env.INV_DB_USERNAME)
+export const invPool = hasInv ? new Pool(poolConfig('INV_DB_', 'tienda-web-inv')) : pool
 
 pool.on('error', (err) => {
-  console.error('[db] error en cliente inactivo:', err.message)
+  console.error('[db] error en cliente inactivo (app):', err.message)
 })
+if (invPool !== pool) {
+  invPool.on('error', (err) => {
+    console.error('[db] error en cliente inactivo (inv):', err.message)
+  })
+}
 
 export async function migrate() {
   const s = APP_SCHEMA
-  await pool.query(`
+  try {
+    await pool.query(`
     CREATE SCHEMA IF NOT EXISTS ${s};
 
     CREATE TABLE IF NOT EXISTS ${s}.usuarios (
@@ -112,4 +145,13 @@ export async function migrate() {
       actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
     );
   `)
+  } catch (err) {
+    const msg = String(err?.message || err)
+    if (/read-only transaction/i.test(msg)) {
+      throw new Error(
+        'DB_USERNAME es de solo lectura. En Render, DB_* debe ser un usuario con permiso de escritura en el esquema "tienda" (p. ej. postgres). El inventario puede ir en INV_DB_* con el usuario de solo lectura.',
+      )
+    }
+    throw err
+  }
 }

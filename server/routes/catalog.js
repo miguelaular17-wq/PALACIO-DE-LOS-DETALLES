@@ -1,5 +1,5 @@
 import express, { Router } from 'express'
-import { pool, SCHEMA } from '../db.js'
+import { invPool, SCHEMA } from '../db.js'
 import {
   cleanText,
   escapeLike,
@@ -48,7 +48,7 @@ let treeCache = { at: 0, rows: null }
 
 async function categoryRows() {
   if (treeCache.rows && Date.now() - treeCache.at < 60_000) return treeCache.rows
-  const result = await pool.query(
+  const result = await invPool.query(
     `SELECT p.categoria AS categoria,
             COALESCE(p.subcategoria, '') AS sub,
             COUNT(*)::int AS total,
@@ -172,7 +172,7 @@ const VISIBLE = `COALESCE(p.activo, true) = true AND COALESCE(p.oculto, false) =
 
 /** Productos visibles por id, con su existencia total (para validar pedidos). */
 export async function fetchVisibleProducts(ids) {
-  const result = await pool.query(
+  const result = await invPool.query(
     `SELECT ${PRODUCT_COLUMNS} ${PRODUCT_FROM}
      WHERE p.id = ANY($1::bigint[]) AND ${VISIBLE}`,
     [ids],
@@ -181,7 +181,7 @@ export async function fetchVisibleProducts(ids) {
 }
 
 export async function productExists(id) {
-  const result = await pool.query(
+  const result = await invPool.query(
     `SELECT 1 FROM ${SCHEMA}.productos p WHERE p.id = $1 AND ${VISIBLE}`,
     [id],
   )
@@ -227,11 +227,11 @@ router.get('/productos', async (req, res) => {
 
   const whereSql = where.join(' AND ')
 
-  const countResult = await pool.query(
+  const countResult = await invPool.query(
     `SELECT COUNT(*)::int AS total ${PRODUCT_FROM} WHERE ${whereSql}`,
     params,
   )
-  const listResult = await pool.query(
+  const listResult = await invPool.query(
     `SELECT ${PRODUCT_COLUMNS} ${PRODUCT_FROM}
      WHERE ${whereSql}
      ORDER BY p.nombre ASC
@@ -252,7 +252,7 @@ router.get('/productos/:id', async (req, res) => {
   const id = parseProductId(req.params.id)
   if (!id) return res.status(400).json({ error: 'ID inválido' })
 
-  const result = await pool.query(
+  const result = await invPool.query(
     `SELECT ${PRODUCT_COLUMNS} ${PRODUCT_FROM}
      WHERE p.id = $1 AND ${VISIBLE}
      LIMIT 1`,
@@ -276,7 +276,7 @@ router.get('/productos/:id', async (req, res) => {
     const tienda = validTienda(req.query.tienda)
     if (tienda) where.push(...(await visibilityWhere(tienda, params)))
 
-    const rel = await pool.query(
+    const rel = await invPool.query(
       `SELECT ${PRODUCT_COLUMNS} ${PRODUCT_FROM}
        WHERE ${where.join(' AND ')}
        ORDER BY p.nombre ASC
@@ -302,7 +302,7 @@ router.get('/stock', requireAdmin, async (req, res) => {
 
   if (!ids.length) return res.json({ stock: {} })
 
-  const result = await pool.query(
+  const result = await invPool.query(
     `SELECT producto_id, sede, existencia
      FROM ${SCHEMA}.stock_actual
      WHERE producto_id = ANY($1::bigint[])
