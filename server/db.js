@@ -15,12 +15,42 @@ for (const name of [SCHEMA, APP_SCHEMA]) {
   }
 }
 
+/** En el pooler de Supabase el usuario debe ser postgres.<projectRef>. */
+function supabaseProjectRef() {
+  const fromUrl = String(process.env.SUPABASE_URL || '').match(
+    /^https?:\/\/([a-z0-9]+)\.supabase\.co/i,
+  )
+  if (fromUrl) return fromUrl[1]
+  for (const key of ['DB_USERNAME', 'INV_DB_USERNAME']) {
+    const m = String(process.env[key] || '').match(/\.([a-z0-9]+)$/i)
+    if (m) return m[1]
+  }
+  return ''
+}
+
+function resolveDbUser(rawUser, host) {
+  const user = String(rawUser || 'postgres')
+  if (!/pooler\.supabase\.com$/i.test(host)) return user
+  if (user.includes('.')) return user
+  const ref = supabaseProjectRef()
+  if (!ref) {
+    throw new Error(
+      `En Supabase pooler el usuario debe ser "postgres.<projectRef>" (ej. postgres.hbhqbmzixgcvxkilwsau), no "${user}". Pon DB_USERNAME completo o SUPABASE_URL.`,
+    )
+  }
+  return `${user}.${ref}`
+}
+
 function poolConfig(prefix, applicationName) {
   const host =
     process.env[`${prefix}HOST`] ||
     (prefix === 'INV_DB_' ? process.env.DB_HOST : null) ||
     'localhost'
   const remote = !['localhost', '127.0.0.1'].includes(host)
+  const rawUser =
+    process.env[`${prefix}USERNAME`] ||
+    (prefix === 'INV_DB_' ? process.env.DB_USERNAME : null) ||
+    'postgres'
   return {
     host,
     port: Number(
@@ -32,10 +62,7 @@ function poolConfig(prefix, applicationName) {
       process.env[`${prefix}DATABASE`] ||
       (prefix === 'INV_DB_' ? process.env.DB_DATABASE : null) ||
       'prueba',
-    user:
-      process.env[`${prefix}USERNAME`] ||
-      (prefix === 'INV_DB_' ? process.env.DB_USERNAME : null) ||
-      'postgres',
+    user: resolveDbUser(rawUser, host),
     password:
       process.env[`${prefix}PASSWORD`] ||
       (prefix === 'INV_DB_' ? process.env.DB_PASSWORD : null) ||
