@@ -11,7 +11,9 @@ import { getTasa } from '../tasa.js'
 import { readConfig, writeConfig } from './config.js'
 import { BRAND_IDS } from '../../src/data/brands.js'
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '')
+const SUPABASE_URL = (
+  process.env.SUPABASE_URL || 'https://hbhqbmzixgcvxkilwsau.supabase.co'
+).replace(/\/$/, '')
 const BUCKET = process.env.SUPABASE_BUCKET || 'imagenes_producto'
 
 /**

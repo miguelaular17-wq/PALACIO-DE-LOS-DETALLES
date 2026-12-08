@@ -30,7 +30,34 @@ const app = express()
 app.disable('x-powered-by')
 app.set('trust proxy', isProd ? 1 : 'loopback')
 
-app.use(helmet())
+app.use(
+  helmet({
+    // Las fotos del catálogo viven en Supabase Storage (otro origen).
+    contentSecurityPolicy: {
+      useDefaults: true,
+      directives: {
+        "default-src": ["'self'"],
+        "script-src": ["'self'"],
+        "style-src": ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        "font-src": ["'self'", 'https://fonts.gstatic.com'],
+        "img-src": ["'self'", 'data:', 'blob:', 'https:'],
+        "connect-src": [
+          "'self'",
+          'https://ve.dolarapi.com',
+          'https://nominatim.openstreetmap.org',
+          'https://*.supabase.co',
+        ],
+        "frame-ancestors": ["'none'"],
+        "base-uri": ["'self'"],
+        "form-action": ["'self'"],
+        "object-src": ["'none'"],
+        "upgrade-insecure-requests": null,
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  }),
+)
 app.use(
   cors({
     origin: ALLOWED_ORIGINS,
